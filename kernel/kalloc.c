@@ -56,7 +56,7 @@ kfree(void *pa)
 
 #ifndef LAB_SYSCALL
   // Fill with junk to catch dangling refs.
-  memset(pa, 1, PGSIZE);
+  memset(pa, 1, PGSIZE); // bugs
 #endif
   
   r = (struct run*)pa;
@@ -85,7 +85,7 @@ kalloc(void)
   release(&kmem.lock);
 #ifndef LAB_SYSCALL
   if(r)
-    memset((char*)r, 5, PGSIZE); // fill with junk
+    memset((char*)r, 5, PGSIZE); // fill with junk bugs
 #endif
   return (void*)r;
 }

@@ -169,6 +169,8 @@ freeproc(struct proc *p)
   p->killed = 0;
   p->xstate = 0;
   p->state = UNUSED;
+  p->interpose_mask = 0;
+  memset(p->interpose_path, 0, sizeof(p->interpose_path));
 }
 
 // Create a user page table for a given process, with no user memory,
@@ -272,6 +274,8 @@ kfork(void)
     return -1;
   }
   np->sz = p->sz;
+  //
+  np->interpose_mask = p->interpose_mask;
 
   // copy saved user registers.
   *(np->trapframe) = *(p->trapframe);
@@ -286,6 +290,8 @@ kfork(void)
   np->cwd = idup(p->cwd);
 
   safestrcpy(np->name, p->name, sizeof(p->name));
+  //
+  safestrcpy(np->interpose_path, p->interpose_path, MAXPATH);
 
   pid = np->pid;
 

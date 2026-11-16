@@ -1,0 +1,3 @@
+1. uint64 usertrap(void) 这个函数调用了 syscall()
+2.  打印了 proc  这个结构体，不过值都是16进制显示的
+3. p->trapframe->a7 = 15 因为第1条系统调用为open

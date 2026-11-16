@@ -105,3 +105,16 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+
+uint64
+sys_interpose(void) 
+{
+  struct proc *p = myproc();
+  int n;
+  if((n = argstr(1, p->interpose_path, MAXPATH)) < 0)
+    return -1;
+  int mask;
+  argint(0, &mask);
+  p->interpose_mask = mask;
+  return 0; // Success
+}
