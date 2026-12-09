@@ -15,6 +15,7 @@
 #include "sleeplock.h"
 #include "file.h"
 #include "fcntl.h"
+#include "memlayout.h"
 
 // Fetch the nth word-sized system call argument as a file descriptor
 // and return both the descriptor and the corresponding struct file.
@@ -501,5 +502,140 @@ sys_pipe(void)
     fileclose(wf);
     return -1;
   }
+  return 0;
+}
+
+uint64
+sys_mmap(void)
+{
+  // parameters
+  uint64 addr;
+  uint64 len;
+  int prot;
+  int flags;
+  int fd;
+  struct file *f;
+  uint64 offset;
+
+  argaddr(5, &offset);
+  if (argfd(4, &fd, &f) < 0) {
+    return -1;
+  }
+  argint(3, &flags);
+  argint(2, &prot);
+  argaddr(1, &len);
+  argaddr(0, &addr);
+
+  struct proc *p = myproc();
+
+  // check parameters
+  if (len == 0) {
+    return -1;
+  }
+  // shared files
+  // prot_write == 10 允许写
+  if (flags == MAP_SHARED && (prot & PROT_WRITE) != 0 && f->writable == 0) {
+    return -1;
+  }
+
+  int vma_index = -1;
+  for (int i = 0; i < NVMA; i++) {
+    if (p->vmas[i].used == 0) {
+      vma_index = i;
+      break;
+    }
+  }
+
+  if (vma_index == -1) {
+    return -1;
+  }
+
+  struct vma* vma = &p->vmas[vma_index];
+
+  uint64 upper_bound = TRAPFRAME;
+  for (int i = 0; i < NVMA; i++) {
+    if (p->vmas[i].used == 1 && p->vmas[i].addr < upper_bound) {
+      upper_bound = p->vmas[i].addr;
+    }
+  }
+  uint64 n = PGROUNDUP(len);
+  uint64 start = upper_bound - n;
+  if (start < p->sz) {
+    return -1;
+  }
+  // fill vma
+  vma->used = 1;
+  vma->addr = start;
+  vma->length = n;
+  vma->prot = prot;
+  vma->flags = flags;
+  vma->file = f;
+  vma->offset = offset;
+  //
+  filedup(f);
+  return start;
+}
+
+uint64
+sys_munmap(void)
+{
+  uint64 addr;
+  size_t len;
+  argaddr(0, &addr);
+  argaddr(1, (uint64*)&len);
+
+  struct proc *p = myproc();
+  int vma_index = -1;
+  for (int i = 0; i < NVMA; i++) {
+    if (p->vmas[i].used == 1 && p->vmas[i].addr <= addr && addr + len <= p->vmas[i].addr + p->vmas[i].length) {
+      vma_index = i;
+      break;
+    }
+  }
+  // 没有找到
+  if (vma_index == -1) {
+    return -1;
+  }
+  struct vma* vma = &p->vmas[vma_index];
+  struct file* f = vma->file;
+
+  uint64 n = PGROUNDUP(len);
+  uint64 start = addr;
+  uint64 end = addr + n;
+  
+  int need_write = (vma->flags & MAP_SHARED) && (vma->prot & PROT_WRITE);
+  // 判断映射的文件是否需要写回，清空页表项
+  uint64 p_file = addr + vma->offset - vma->addr; // 这部分将脏页写回的逻辑，我没有看懂，为什么要这样写
+  for (uint64 a = start; a < end; a += PGSIZE, p_file += PGSIZE) {
+    pte_t* pte = walk(p->pagetable, a, 0);
+    if (pte == 0) { // 这块地址没有页表项
+      continue;
+    }
+    if (*pte & PTE_V) { // 这块地址有页表项，在内存中
+      if (need_write && (*pte & PTE_D)) { // 脏页需要写回磁盘
+        f->off = p_file;
+        uint64 n1 = f->ip->size - p_file;
+        if (n1 >= PGSIZE) {
+          n1 = PGSIZE;
+        }
+        filewrite(f, a, n1);
+      }
+      // 清空页表项
+      uint64 pa = PTE2PA(*pte);
+      kfree((void*)pa);
+      *pte = 0; 
+    }
+  }
+
+  // 更新vma的长度和偏移量
+  vma->length -= n;
+  if (vma->length == 0) {
+    vma->used = 0;
+    fileclose(f);
+  } else if (vma->addr == addr) { // 释放的是开头几页
+    vma->addr += n;
+    vma->offset += n;
+  }
+  // 释放的是末尾几页
   return 0;
 }

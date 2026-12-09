@@ -1,3 +1,17 @@
+#define NVMA 16
+
+struct vma {
+  // 1 means used, 0 means not used
+  int used;
+  // virtual address
+  uint64 addr; 
+  uint64 length;
+  int prot;
+  int flags;
+  struct file* file;
+  uint offset;
+};
+
 // Saved registers for kernel context switches.
 struct context {
   uint64 ra;
@@ -102,6 +116,7 @@ struct proc {
   struct trapframe *trapframe; // data page for trampoline.S
   struct context context;      // swtch() here to run process
   struct file *ofile[NOFILE];  // Open files
+  struct vma vmas[NVMA];       // Virtual memory areas
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
 };

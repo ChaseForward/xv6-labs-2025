@@ -5,6 +5,10 @@
 #include "spinlock.h"
 #include "proc.h"
 #include "defs.h"
+#include "fs.h"
+#include "sleeplock.h"
+#include "file.h"
+
 
 struct cpu cpus[NCPU];
 
@@ -280,9 +284,19 @@ kfork(void)
   np->trapframe->a0 = 0;
 
   // increment reference counts on open file descriptors.
-  for(i = 0; i < NOFILE; i++)
-    if(p->ofile[i])
+  for(i = 0; i < NOFILE; i++) {
+    if(p->ofile[i]) {
       np->ofile[i] = filedup(p->ofile[i]);
+    }
+  }
+
+  for (int j = 0; j < NVMA; j++) {
+    if (p->vmas[j].used == 1) {
+      np->vmas[j].file = filedup(p->vmas[j].file);
+      np->vmas[j] = p->vmas[j];
+    }
+  }
+
   np->cwd = idup(p->cwd);
 
   safestrcpy(np->name, p->name, sizeof(p->name));
@@ -334,6 +348,16 @@ kexit(int status)
       struct file *f = p->ofile[fd];
       fileclose(f);
       p->ofile[fd] = 0;
+    }
+  }
+
+  for (int i = 0; i < NVMA; i++) {
+    struct vma* vma = &p->vmas[i];
+    if (vma->used == 1) {
+      uvmunmap(p->pagetable, vma->addr, vma->length / PGSIZE, 1);
+      vma->used = 0;
+
+      fileclose(vma->file);
     }
   }
 

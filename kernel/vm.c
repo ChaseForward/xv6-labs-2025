@@ -7,6 +7,9 @@
 #include "spinlock.h"
 #include "proc.h"
 #include "fs.h"
+#include "sleeplock.h"
+#include "file.h"
+#include "fcntl.h"
 
 /*
  * the kernel's page table.
@@ -455,7 +458,39 @@ vmfault(pagetable_t pagetable, uint64 va, int read)
   uint64 mem;
   struct proc *p = myproc();
 
-  if (va >= p->sz)
+  // 校验是否请求的是文件映射区
+  for (int i = 0; i < NVMA; i++) {
+    struct vma* vma = &p->vmas[i];
+    if (vma->used == 1 && vma->addr <= va && va + PGSIZE <= vma->addr + vma->length) {
+      if (!read && (vma->prot & PROT_WRITE) == 0) { // 写缺页 不允许写
+        return 0;
+      }
+      mem = (uint64) kalloc();
+      if(mem == 0)
+        return 0;
+      memset((void *) mem, 0, PGSIZE);
+      if (vma->prot & PROT_WRITE) {
+        if (mappages(pagetable, PGROUNDDOWN(va), PGSIZE, mem, PTE_R | PTE_U | PTE_W) != 0) {
+          kfree((void *)mem);
+          return 0;
+        } 
+      } else {
+        if (mappages(pagetable, PGROUNDDOWN(va), PGSIZE, mem, PTE_R | PTE_U) != 0) {
+          kfree((void *)mem);
+          return 0;
+        } 
+      }
+      uint64 file_off = vma->offset + (PGROUNDDOWN(va) - vma->addr);
+      //
+      ilock(vma->file->ip);
+      readi(vma->file->ip, 0, mem, file_off, PGSIZE);
+      iunlock(vma->file->ip);
+      return mem;
+
+    }
+  }
+
+  if (va >= p->sz) 
     return 0;
   va = PGROUNDDOWN(va);
   if(ismapped(pagetable, va)) {
