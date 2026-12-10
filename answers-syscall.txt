@@ -1,3 +1,26 @@
 1. uint64 usertrap(void) 这个函数调用了 syscall()
-2.  打印了 proc  这个结构体，不过值都是16进制显示的
-3. p->trapframe->a7 = 15 因为第1条系统调用为open
+2. xv6启动时，首先运行的是用户程序，参见`user/init.c中的main函数`。执行的第1个系统调用是`open`函数。
+在`kernel/syscall.h`这个文件中定义了 `SYS_open` 15。
+.global open
+open:
+ li a7, SYS_open
+ ecall
+ ret
+
+p->trapframe->a7 = 15
+
+3. p /x $sstatus 表示以16进制打印sstatus这个寄存器中存的值
+0x200000022
+
+4. 在尝试将`syscall()这个函数的num修改为num= *(int*)0之后，程序走到这里应该会尝试读取0这个地址上的值，程序崩溃
+
+可以看到报错信息  Supervisor Exception Program Counter 监管者模式下的异常程序计数器
+scause=0xd sepc=0x80001d1c stval=0x0
+panic: kerneltrap
+scause 异常的原因编号
+spec 指令的地址
+stval 附加信息
+
+读汇编：
+num = *(int*)0;
+    80001d1c:	00002683          	lw	a3,0(zero) # 0 <_entry-0x80000000>
